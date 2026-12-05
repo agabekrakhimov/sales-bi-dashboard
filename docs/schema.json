@@ -1,0 +1,238 @@
+{
+  "dataset": "orders",
+  "description": "In-memory order lines built by build_orders() and aggregated by the Streamlit dashboard.",
+  "builder": "orders.build_orders",
+  "rows": 10000,
+  "seed": 42,
+  "columns": [
+    {
+      "name": "order_date",
+      "type": "datetime",
+      "description": "Timestamp of the order line. Drawn with replacement from a fixed grid, so the same timestamp can repeat.",
+      "allowed": "10,000 evenly spaced timestamps from 2023-01-01 through 2024-12-31 inclusive.",
+      "bounds": {"min": "2023-01-01", "max": "2024-12-31"}
+    },
+    {
+      "name": "order_id",
+      "type": "integer",
+      "description": "Surrogate key for the row. One row is one order line, and each line has its own id.",
+      "allowed": "Integers 1 through 10000, unique.",
+      "unique": true,
+      "exact_range": {"min": 1, "max": 10000}
+    },
+    {
+      "name": "product",
+      "type": "string",
+      "description": "Display name built from the row index. The same name is reused across categories; it is not a product id.",
+      "allowed": "Pattern Product {A-Z}{00-49}. 650 distinct names.",
+      "pattern": "^Product [A-Z](?:0[0-9]|[1-4][0-9])$",
+      "distinct": 650
+    },
+    {
+      "name": "category",
+      "type": "string",
+      "description": "Product category, sampled independently of the product name.",
+      "allowed": "Electronics (weight 0.30), Clothing (0.25), Home & Garden (0.20), Sports (0.15), Books (0.10).",
+      "allowed_values": ["Electronics", "Clothing", "Home & Garden", "Sports", "Books"]
+    },
+    {
+      "name": "region",
+      "type": "string",
+      "description": "Sales region on the order line.",
+      "allowed": "North America (weight 0.35), Europe (0.28), Asia Pacific (0.20), Latin America (0.10), Middle East (0.07).",
+      "allowed_values": ["North America", "Europe", "Asia Pacific", "Latin America", "Middle East"]
+    },
+    {
+      "name": "quantity",
+      "type": "integer",
+      "description": "Units sold on the line.",
+      "allowed": "Integers 1 through 7 inclusive.",
+      "allowed_values": [1, 2, 3, 4, 5, 6, 7]
+    },
+    {
+      "name": "unit_price",
+      "type": "number",
+      "description": "Selling price per unit, in USD, before the line is extended.",
+      "allowed": "Uniform[10, 500), then rounded to 2 decimal places. Rounding can land on 500.00.",
+      "bounds": {"min": 10, "max": 500}
+    },
+    {
+      "name": "unit_cost",
+      "type": "number",
+      "description": "Unit cost in USD, drawn independently of unit price, so cost can exceed price.",
+      "allowed": "Uniform[5, 250), then rounded to 2 decimal places. Rounding can land on 250.00.",
+      "bounds": {"min": 5, "max": 250}
+    },
+    {
+      "name": "revenue",
+      "type": "number",
+      "description": "Extended selling price of the line, in USD.",
+      "allowed": "round(quantity * unit_price, 2). Always positive on this generator."
+    },
+    {
+      "name": "cogs",
+      "type": "number",
+      "description": "Cost of goods sold for the line, in USD.",
+      "allowed": "round(quantity * unit_cost, 2)."
+    },
+    {
+      "name": "gross_profit",
+      "type": "number",
+      "description": "Revenue minus COGS for the line. Negative when unit cost exceeds unit price.",
+      "allowed": "round(revenue - cogs, 2)."
+    },
+    {
+      "name": "margin_pct",
+      "type": "number",
+      "description": "Line gross margin in percent. Each line is one observation; this is not weighted by revenue. Negative when gross profit is negative.",
+      "allowed": "round(gross_profit / revenue * 100, 1)."
+    },
+    {
+      "name": "month",
+      "type": "string",
+      "description": "Calendar month of order_date.",
+      "allowed": "YYYY-MM from 2023-01 through 2024-12.",
+      "allowed_values": [
+        "2023-01", "2023-02", "2023-03", "2023-04", "2023-05", "2023-06",
+        "2023-07", "2023-08", "2023-09", "2023-10", "2023-11", "2023-12",
+        "2024-01", "2024-02", "2024-03", "2024-04", "2024-05", "2024-06",
+        "2024-07", "2024-08", "2024-09", "2024-10", "2024-11", "2024-12"
+      ]
+    },
+    {
+      "name": "year",
+      "type": "integer",
+      "description": "Calendar year of order_date.",
+      "allowed": "2023 or 2024.",
+      "allowed_values": [2023, 2024]
+    },
+    {
+      "name": "quarter",
+      "type": "string",
+      "description": "Calendar quarter of order_date, as a pandas quarterly period string.",
+      "allowed": "2023Q1 through 2024Q4.",
+      "allowed_values": ["2023Q1", "2023Q2", "2023Q3", "2023Q4", "2024Q1", "2024Q2", "2024Q3", "2024Q4"]
+    }
+  ],
+  "kpis": [
+    {
+      "name": "Total Revenue",
+      "formula": "sum(revenue) on the filtered frame"
+    },
+    {
+      "name": "Gross Profit",
+      "formula": "sum(gross_profit) on the filtered frame"
+    },
+    {
+      "name": "Avg Margin",
+      "formula": "mean(margin_pct) on the filtered frame"
+    },
+    {
+      "name": "Total Orders",
+      "formula": "nunique(order_id) on the filtered frame"
+    },
+    {
+      "name": "Avg Order Value",
+      "formula": "sum(revenue) / nunique(order_id) when nunique(order_id) > 0, else 0"
+    }
+  ],
+  "aggregations": [
+    {
+      "name": "Monthly revenue",
+      "formula": "sum(revenue) grouped by month"
+    },
+    {
+      "name": "Monthly gross profit",
+      "formula": "sum(gross_profit) grouped by month"
+    },
+    {
+      "name": "Monthly order volume",
+      "formula": "count(order_id) grouped by month"
+    },
+    {
+      "name": "Quarterly revenue",
+      "formula": "sum(revenue) grouped by quarter and category"
+    },
+    {
+      "name": "Category revenue",
+      "formula": "sum(revenue) grouped by category"
+    },
+    {
+      "name": "Top products",
+      "formula": "sum(revenue) grouped by product and category, highest 15"
+    },
+    {
+      "name": "Product gross profit",
+      "formula": "sum(gross_profit) grouped by product and category"
+    },
+    {
+      "name": "Product orders",
+      "formula": "count(order_id) grouped by product and category"
+    },
+    {
+      "name": "Category margin",
+      "formula": "mean(margin_pct) grouped by category"
+    },
+    {
+      "name": "Category order volume",
+      "formula": "count(order_id) grouped by category"
+    },
+    {
+      "name": "Regional revenue",
+      "formula": "sum(revenue) grouped by region"
+    },
+    {
+      "name": "Regional gross profit",
+      "formula": "sum(gross_profit) grouped by region"
+    },
+    {
+      "name": "Regional orders",
+      "formula": "count(order_id) grouped by region"
+    },
+    {
+      "name": "Regional margin",
+      "formula": "mean(margin_pct) grouped by region"
+    },
+    {
+      "name": "Regional average order value",
+      "formula": "round(sum(revenue) / count(order_id), 2) by region"
+    }
+  ],
+  "warehouse_kpis": [
+    {
+      "name": "Revenue (SQL)",
+      "file": "sql/sales_summary.sql",
+      "formula": "SUM(line_total)"
+    },
+    {
+      "name": "Gross margin (SQL)",
+      "file": "sql/monthly_trends.sql",
+      "formula": "SUM(gross_profit) / NULLIF(SUM(line_total), 0) * 100"
+    },
+    {
+      "name": "Average order value (SQL)",
+      "file": "sql/sales_summary.sql",
+      "formula": "SUM(line_total) / NULLIF(COUNT(DISTINCT order_id), 0)"
+    },
+    {
+      "name": "Revenue month-over-month growth",
+      "file": "sql/sales_summary.sql",
+      "formula": "(c.revenue - p.revenue) / NULLIF(p.revenue, 0) * 100"
+    },
+    {
+      "name": "Orders month-over-month growth",
+      "file": "sql/sales_summary.sql",
+      "formula": "(c.orders - p.orders)::NUMERIC / NULLIF(p.orders, 0) * 100"
+    },
+    {
+      "name": "Revenue year-over-year growth",
+      "file": "sql/monthly_trends.sql",
+      "formula": "(m.revenue - LAG(m.revenue, 12) OVER (PARTITION BY m.product_category ORDER BY m.month)) / NULLIF(LAG(m.revenue, 12) OVER (PARTITION BY m.product_category ORDER BY m.month), 0) * 100"
+    },
+    {
+      "name": "Share of revenue",
+      "file": "sql/top_products.sql",
+      "formula": "revenue / SUM(revenue) OVER () * 100"
+    }
+  ]
+}

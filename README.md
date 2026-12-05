@@ -1,21 +1,53 @@
 # 📊 Sales Performance BI Dashboard
 
-An interactive **Business Intelligence dashboard** built with Python and Streamlit, visualizing key sales KPIs, product performance, regional trends, and customer segments — with SQL queries ready to connect to your data warehouse.
+An interactive **Business Intelligence dashboard** built with Python and Streamlit, visualizing key sales KPIs, product performance, and regional trends — plus SQL queries you can run on a warehouse.
 
-> **Live Demo:** Run locally in under 2 minutes with Docker or pip.
+> **Live Demo:** Run locally with pip. The app builds its own sample and does not need a database.
+
+---
+
+## Architecture
+
+`app.py` never reads a warehouse. One function builds a sample, derives the measures, and the dashboard aggregates that frame in memory.
+
+```mermaid
+flowchart LR
+    source["Source<br/>orders.py build_orders<br/>10,000 synthetic order lines<br/>NumPy seed 42"]
+    transform["Transform<br/>revenue, cogs, gross profit,<br/>margin percent, month, year, quarter"]
+    model["Model<br/>in-memory orders frame<br/>one row per order line"]
+    dashboard["Dashboard<br/>app.py<br/>sidebar filters, four tabs, Plotly"]
+    source --> transform --> model --> dashboard
+```
+
+The files in `sql/` query a table named `marts.fct_orders`. They are not called by the app.
+
+## Data model
+
+Column definitions, allowed values, and the KPI formulas are in the [data dictionary](docs/data_dictionary.md). The machine-readable contract is [docs/schema.json](docs/schema.json).
+
+Overview margin is the unweighted mean of line-level `margin_pct`. The SQL files use a revenue-weighted margin, and they are the only place month-over-month and year-over-year growth are defined. The dictionary spells out both.
+
+Check the dictionary against the frame the app builds:
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+The check fails if a column is added or removed without updating `docs/schema.json` and the dictionary.
 
 ---
 
 ## 🖥️ Dashboard Preview
 
-The dashboard features 4 pages:
+The dashboard has four tabs:
 
 | Page | Content |
 |------|---------|
-| **Executive Overview** | Revenue, orders, AOV, profit margin KPI cards |
-| **Sales Trends** | Monthly/quarterly revenue with YoY comparison |
-| **Product Performance** | Top products, category breakdown, margin analysis |
-| **Regional Analysis** | Revenue by country/region with growth rates |
+| **Executive Overview** | Revenue, gross profit, average margin, orders, and average order value |
+| **Sales Trends** | Monthly revenue and profit, quarterly revenue, monthly order volume |
+| **Product Performance** | Top products, category margin, revenue versus margin |
+| **Regional Analysis** | Revenue, profit, orders, margin, and average order value by region |
 
 ---
 
@@ -26,8 +58,8 @@ The dashboard features 4 pages:
 | **Streamlit** | Interactive web dashboard |
 | **Plotly** | Interactive charts and graphs |
 | **pandas** | Data manipulation |
-| **SQLAlchemy** | Database connectivity |
-| **PostgreSQL** | Production data warehouse |
+| **SQLAlchemy** | Declared dependency. The Streamlit app does not open a connection |
+| **PostgreSQL** | Dialect targeted by the SQL files. The app does not connect |
 
 ---
 
@@ -35,22 +67,20 @@ The dashboard features 4 pages:
 
 ```
 sales-bi-dashboard/
-├── app.py                     # Main Streamlit app entry point
-├── components/
-│   ├── kpi_cards.py           # KPI metric card components
-│   ├── sales_charts.py        # Revenue & trend charts
-│   ├── product_charts.py      # Product performance charts
-│   └── regional_charts.py     # Geographic charts
+├── app.py                  # Streamlit dashboard
+├── orders.py               # Sample orders and overview KPI math
+├── docs/
+│   ├── data_dictionary.md  # Columns, allowed values, KPI formulas
+│   └── schema.json         # Contract checked by the test suite
 ├── sql/
-│   ├── sales_summary.sql      # Executive KPI queries
-│   ├── monthly_trends.sql     # Time series queries
-│   ├── top_products.sql       # Product ranking queries
-│   └── regional_breakdown.sql # Geographic breakdown
-├── data/
-│   └── generate_sample_data.py # Sample data generator
+│   ├── sales_summary.sql   # Warehouse KPI query, not run by the app
+│   ├── monthly_trends.sql  # Warehouse trend query with year-over-year
+│   └── top_products.sql    # Warehouse product ranking
+├── tests/
+│   └── test_schema.py      # Fails when the frame drifts from the schema
 ├── requirements.txt
-└── .streamlit/
-    └── config.toml             # Streamlit theming
+├── requirements-dev.txt
+└── pytest.ini
 ```
 
 ---
@@ -67,60 +97,35 @@ cd sales-bi-dashboard
 # 2. Install dependencies
 pip install -r requirements.txt
 
-# 3. Generate sample data (no DB needed)
-python data/generate_sample_data.py
-
-# 4. Run the dashboard
+# 3. Run the dashboard
 streamlit run app.py
 ```
 
-Open [http://localhost:8501](http://localhost:8501) in your browser.
+Open [http://localhost:8501](http://localhost:8501) in your browser. The sample is built on startup. There is no separate data-generation step and no database setting in `app.py`.
 
-### Option B: Connect to your data warehouse
+### Warehouse SQL
 
-Edit `.env`:
-```env
-DB_HOST=your-warehouse-host
-DB_PORT=5432
-DB_NAME=your_database
-DB_USER=your_user
-DB_PASSWORD=your_password
-```
-
-Then set `USE_LIVE_DB=true` in `app.py`.
+The files in `sql/` are custom SQL for a table named `marts.fct_orders`. Run them in your own warehouse. The dashboard does not execute them. Output columns and formulas are in the [data dictionary](docs/data_dictionary.md).
 
 ---
 
 ## 🔍 SQL Queries
 
-All business logic lives in clean, reusable SQL files you can drop directly into Power BI, Tableau, or Looker.
-
-### Example — Monthly Revenue Trend
-```sql
-SELECT
-    DATE_TRUNC('month', order_date)   AS month,
-    SUM(line_total)                   AS revenue,
-    SUM(gross_profit)                 AS profit,
-    COUNT(DISTINCT order_id)          AS orders,
-    ROUND(SUM(line_total) /
-          COUNT(DISTINCT order_id), 2) AS avg_order_value
-FROM marts.fct_orders
-WHERE order_date >= DATEADD(month, -13, CURRENT_DATE)
-GROUP BY 1
-ORDER BY 1;
-```
+`sql/sales_summary.sql`, `sql/monthly_trends.sql`, and `sql/top_products.sql` are the warehouse queries. They are written for PostgreSQL-style syntax (`DATE_TRUNC`, `INTERVAL`) and can be pasted into Power BI, Tableau, or Looker as custom SQL. See the [data dictionary](docs/data_dictionary.md) before treating their margin or growth figures as the numbers on the dashboard.
 
 ---
 
 ## 📈 KPIs Tracked
 
-- **Total Revenue** (with MoM % change)
-- **Gross Profit Margin**
-- **Average Order Value (AOV)**
-- **Order Volume**
-- **Customer Retention Rate**
-- **Top 10 Products by Revenue**
-- **Revenue by Region**
+On the Overview tab, for the filtered orders:
+
+- **Total Revenue** — `sum(revenue)`. The card delta is the fixed text "vs last period".
+- **Gross Profit** — `sum(gross_profit)`
+- **Avg Margin** — `mean(margin_pct)`, each line weighted equally
+- **Total Orders** — `nunique(order_id)`
+- **Avg Order Value** — revenue divided by orders, or 0 when no orders remain
+
+The app does not compute retention or a growth rate. Month-over-month and year-over-year formulas live in `sql/` and use a revenue-weighted margin. Exact formulas are in the [data dictionary](docs/data_dictionary.md).
 
 ---
 
